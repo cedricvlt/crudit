@@ -996,7 +996,21 @@ class OrderLine(Base):
 ```
 
 Chains resolve recursively (a payment `_scope_via = "line"`, the line `_scope_via = "sale"`).
-It is ignored on a model that has `company_id` or `allowed_users` itself. As a model
+It is ignored on a model that has `company_id` or `allowed_users` itself.
+
+A row whose parent foreign key is NULL matches no parent, so it is hidden from everyone. When
+the parent is optional and a parentless row should be visible to anyone the route lets
+through, opt in on the model:
+
+```python
+class Ticket(Base):
+    _scope_via = "website"
+    _scope_via_optional = True  # no website: visible; a website: visible iff it is
+    website_id: Mapped[int | None] = mapped_column(ForeignKey("websites.id"))
+    website: Mapped[Website | None] = relationship()
+```
+
+Children scoped through such a row (`_scope_via = "ticket"`) follow it either way. As a model
 attribute it applies wherever crudit scopes rows: lists, options, m2m children and the by-id
 lookups of read / update / delete / reorder, where an out-of-reach child is **404**.
 

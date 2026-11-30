@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from fastapi import HTTPException
-from sqlalchemy import inspect as sa_inspect, or_, select
+from sqlalchemy import and_, inspect as sa_inspect, or_, select
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.sql import Select
 
@@ -138,6 +138,10 @@ def _superuser_bypass(model: type[DeclarativeBase], current_user: Any) -> bool:
 # room → floor → building → expertise resolve recursively). Being a model
 # attribute, it applies to every caller of ``apply_permissions``: list, options,
 # m2m, the by-id fetches below, and non-HTTP callers going through the services.
+#
+# A row whose parent is optional (a ticket that may or may not belong to a
+# website) is hidden while its foreign key is NULL — ``has()`` matches nothing.
+# ``_scope_via_optional = True`` makes such a row visible to anyone instead.
 
 
 def _is_directly_scoped(model: type[DeclarativeBase]) -> bool:
@@ -171,7 +175,12 @@ def _scope_via_condition(model: type[DeclarativeBase], current_user: Any) -> Any
     parent_conditions = _build_row_level_conditions(rel.mapper.class_, current_user)
     if not parent_conditions:
         return None
-    return getattr(model, rel.key).has(or_(*parent_conditions))
+    condition = getattr(model, rel.key).has(or_(*parent_conditions))
+    if getattr(model, "_scope_via_optional", False):
+        # No parent: nothing to inherit, the row is visible to whoever the
+        # route lets through.
+        condition = or_(and_(*(col.is_(None) for col in rel.local_columns)), condition)
+    return condition
 
 
 def apply_scope_via(query: Select, model: type[DeclarativeBase], current_user: Any) -> Select:
