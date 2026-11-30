@@ -8,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.sql import Select
 
 from crudit.exceptions import CruditConfigError, CruditNotFound
+from crudit.settings import settings
 
 
 def check_route_permissions(
@@ -60,6 +61,9 @@ def _build_object_level_checks(
 ) -> list[Callable[[Any], bool]]:
     checks: list[Callable[[Any], bool]] = []
 
+    if _superuser_bypass(model, current_user):
+        return []
+
     if hasattr(model, "company_id") and hasattr(current_user, "companies"):
         target = _companies_target_table(current_user)
         if target is None or not _company_fk_conflicts(model, target):
@@ -86,6 +90,9 @@ def _build_row_level_conditions(
         via = _scope_via_condition(model, current_user)
         return [via] if via is not None else []
 
+    if _superuser_bypass(model, current_user):
+        return []
+
     company_condition = _company_scope_condition(model, current_user)
     if company_condition is not None:
         conditions.append(company_condition)
@@ -100,6 +107,21 @@ def _build_row_level_conditions(
                 )
 
     return conditions
+
+
+def _superuser_bypass(model: type[DeclarativeBase], current_user: Any) -> bool:
+    """Whether ``current_user`` passes ``model``'s ``allowed_users`` rule outright
+    (opt-in ``superuser_bypasses_allowed_users`` setting).
+
+    The rules of a directly scoped model combine with OR, so a satisfied
+    ``allowed_users`` rule makes the row visible whatever its company: no
+    condition and no object check are emitted at all.
+    """
+    return (
+        settings.superuser_bypasses_allowed_users
+        and bool(getattr(current_user, "is_superuser", False))
+        and has_allowed_users_relationship(model)
+    )
 
 
 # --- Child scoping (``_scope_via``) -------------------------------------------

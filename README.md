@@ -1018,6 +1018,21 @@ company ids>)`. A user belonging to no company sees no company-scoped rows.
 
 When both `company_id` and `allowed_users` are present they combine with **OR** — a row is accessible if a company matches *or* the user is explicitly listed.
 
+**Superusers and access lists (opt-in).** By default `allowed_users` binds superusers like
+anyone else. An application where superusers must see every row turns this on once at
+start-up:
+
+```python
+import crudit
+
+crudit.configure(superuser_bypasses_allowed_users=True)
+```
+
+A user whose `is_superuser` is truthy then passes the `allowed_users` rule on every model:
+lists, options and m2m children are not narrowed by it, by-id lookups do not 403 on it, and
+the `_scope_via` children of such a model follow. Since the rules combine with OR, this makes
+the row visible whatever its `company_id`. Regular users are unaffected.
+
 The enforcement mechanism differs by endpoint:
 
 | Endpoint | Row-level enforcement |

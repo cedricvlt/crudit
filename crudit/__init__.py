@@ -33,6 +33,7 @@ from crudit.registry import CrudDeclaration, M2MDeclaration
 from crudit.reorder.config import ReorderConfig
 from crudit.reorder.endpoint import reorder_endpoint
 from crudit.schemas import OffsetPaginatedResponse, OptionItem, PaginatedResponse
+from crudit.settings import CruditSettings, configure
 from crudit.update.config import UpdateConfig
 from crudit.update.endpoint import update_endpoint
 from crudit.update.service import update_service
@@ -79,4 +80,6 @@ __all__ = [
     "CruditValidationError",
     "crud_router",
     "SharedConfig",
+    "configure",
+    "CruditSettings",
 ]
