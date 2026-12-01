@@ -61,7 +61,7 @@ def _build_object_level_checks(
 ) -> list[Callable[[Any], bool]]:
     checks: list[Callable[[Any], bool]] = []
 
-    if _superuser_bypass(model, current_user):
+    if _allowed_users_bypass(model, current_user):
         return []
 
     if hasattr(model, "company_id") and hasattr(current_user, "companies"):
@@ -90,7 +90,7 @@ def _build_row_level_conditions(
         via = _scope_via_condition(model, current_user)
         return [via] if via is not None else []
 
-    if _superuser_bypass(model, current_user):
+    if _allowed_users_bypass(model, current_user):
         return []
 
     company_condition = _company_scope_condition(model, current_user)
@@ -109,19 +109,23 @@ def _build_row_level_conditions(
     return conditions
 
 
-def _superuser_bypass(model: type[DeclarativeBase], current_user: Any) -> bool:
+def _allowed_users_bypass(model: type[DeclarativeBase], current_user: Any) -> bool:
     """Whether ``current_user`` passes ``model``'s ``allowed_users`` rule outright
-    (opt-in ``superuser_bypasses_allowed_users`` setting).
+    (opt-in ``superuser_bypasses_allowed_users`` and
+    ``allowed_users_bypass_attribute`` settings).
 
     The rules of a directly scoped model combine with OR, so a satisfied
     ``allowed_users`` rule makes the row visible whatever its company: no
     condition and no object check are emitted at all.
     """
-    return (
-        settings.superuser_bypasses_allowed_users
-        and bool(getattr(current_user, "is_superuser", False))
-        and has_allowed_users_relationship(model)
-    )
+    if not has_allowed_users_relationship(model):
+        return False
+    if settings.superuser_bypasses_allowed_users and getattr(
+        current_user, "is_superuser", False
+    ):
+        return True
+    attribute = settings.allowed_users_bypass_attribute
+    return bool(attribute and getattr(current_user, attribute, False))
 
 
 # --- Child scoping (``_scope_via``) -------------------------------------------

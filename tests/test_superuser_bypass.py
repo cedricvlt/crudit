@@ -1,9 +1,11 @@
-"""Opt-in ``superuser_bypasses_allowed_users`` setting.
+"""Opt-in ``superuser_bypasses_allowed_users`` and
+``allowed_users_bypass_attribute`` settings.
 
 Off (the default), an access list binds superusers like anyone else. On, a
 superuser passes the ``allowed_users`` rule everywhere: list, read, update,
 delete, options, and the ``_scope_via`` children of such a model. Regular users
-are unaffected either way.
+are unaffected either way. ``allowed_users_bypass_attribute`` names a user
+attribute that grants the same pass to whoever has it truthy.
 
 Models live on their own ``Base`` so the shared fixtures stay untouched.
 """
@@ -42,6 +44,7 @@ class User(Base):
     __tablename__ = "sb_users"
     id: Mapped[int] = mapped_column(primary_key=True)
     is_superuser: Mapped[bool] = mapped_column(default=False)
+    sees_all: Mapped[bool] = mapped_column(default=False)
 
 
 class Site(Base):
@@ -75,7 +78,7 @@ class PageOut(BaseModel):
     site_id: int
 
 
-MEMBER, SUPERUSER = 1, 9
+MEMBER, SUPERUSER, SEES_ALL = 1, 9, 5
 LISTED, UNLISTED = 1, 2
 
 
@@ -83,6 +86,7 @@ LISTED, UNLISTED = 1, 2
 def _restore_setting():
     yield
     settings.superuser_bypasses_allowed_users = False
+    settings.allowed_users_bypass_attribute = None
 
 
 @pytest_asyncio.fixture
@@ -94,10 +98,12 @@ async def engine():
     async with factory() as session:
         member = User(id=MEMBER)
         superuser = User(id=SUPERUSER, is_superuser=True)
+        sees_all = User(id=SEES_ALL, sees_all=True)
         session.add_all(
             [
                 member,
                 superuser,
+                sees_all,
                 # Only the member is on site 1's list; nobody is on site 2's.
                 Site(id=LISTED, name="listed", allowed_users=[member]),
                 Site(id=UNLISTED, name="unlisted", allowed_users=[]),
@@ -189,6 +195,34 @@ async def test_on_regular_users_are_unaffected(engine):
         assert (await client.get(f"/sites/{UNLISTED}")).status_code == 403
         assert _ids(await client.get("/pages")) == [LISTED]
         assert (await client.get(f"/pages/{UNLISTED}")).status_code == 404
+
+
+async def test_bypass_attribute_off_by_default(engine):
+    assert settings.allowed_users_bypass_attribute is None
+    async with await _client(engine, SEES_ALL) as client:
+        assert _ids(await client.get("/sites")) == []
+        assert (await client.get(f"/sites/{UNLISTED}")).status_code == 403
+
+
+async def test_bypass_attribute_lets_its_holders_see_every_row(engine):
+    crudit.configure(allowed_users_bypass_attribute="sees_all")
+    async with await _client(engine, SEES_ALL) as client:
+        assert _ids(await client.get("/sites")) == [LISTED, UNLISTED]
+        assert (await client.get(f"/sites/{UNLISTED}")).status_code == 200
+        options = (await client.get("/sites/options")).json()["data"]
+        assert sorted(o["id"] for o in options) == [LISTED, UNLISTED]
+        assert _ids(await client.get("/pages")) == [LISTED, UNLISTED]
+        assert (await client.get(f"/pages/{UNLISTED}")).status_code == 200
+
+
+async def test_bypass_attribute_leaves_others_and_superusers_alone(engine):
+    # Superusers keep following their own setting (off here).
+    crudit.configure(allowed_users_bypass_attribute="sees_all")
+    async with await _client(engine, MEMBER) as client:
+        assert _ids(await client.get("/sites")) == [LISTED]
+        assert (await client.get(f"/pages/{UNLISTED}")).status_code == 404
+    async with await _client(engine, SUPERUSER) as client:
+        assert _ids(await client.get("/sites")) == []
 
 
 def test_configure_rejects_unknown_settings():

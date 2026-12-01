@@ -1047,6 +1047,17 @@ lists, options and m2m children are not narrowed by it, by-id lookups do not 403
 the `_scope_via` children of such a model follow. Since the rules combine with OR, this makes
 the row visible whatever its `company_id`. Regular users are unaffected.
 
+The same pass can be given to other users through an attribute of the user object (an "all
+access" role, a flag derived from the user's groups…):
+
+```python
+crudit.configure(allowed_users_bypass_attribute="sees_all_websites")
+```
+
+A user on whom that attribute is truthy passes the `allowed_users` rule exactly like a bypassing
+superuser. crudit reads it synchronously, so it must be loaded with the user (a column, a
+`column_property`, or a value your auth dependency sets). Unset (the default), nothing changes.
+
 The enforcement mechanism differs by endpoint:
 
 | Endpoint | Row-level enforcement |
